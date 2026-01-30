@@ -6,6 +6,9 @@ inferenceExtension:
     tag: v0.3.2
     pullPolicy: Always
   extProcPort: 9002
+  flags:
+    - name: v
+      value: "4"
   pluginsConfigFile: "pd-config.yaml"
   pluginsCustomConfig: # THIS CONFIG NEEDS TO BE CHECKED FOR INF SCHEDULER NEW IMAGE
     pd-config.yaml: |
