@@ -6,6 +6,8 @@ inferenceExtension:
     tag: v0.4.0-rc.1
     pullPolicy: Always
   extProcPort: 9002
+  flags:
+    metrics-endpoint-auth: false
   pluginsConfigFile: "pd-config.yaml"
   pluginsCustomConfig: # THIS CONFIG NEEDS TO BE CHECKED FOR INF SCHEDULER NEW IMAGE
     pd-config.yaml: |

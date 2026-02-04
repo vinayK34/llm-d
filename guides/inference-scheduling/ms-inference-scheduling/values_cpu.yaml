@@ -2,10 +2,10 @@
 # This configuration lets the chart handle most vLLM parameters automatically
 
 modelArtifacts:
-  uri: "hf://meta-llama/Llama-3.2-3B-Instruct"
-  size: 100Gi
+  uri: "hf://meta-llama/Llama-3.1-8B-Instruct"
+  size: 50Gi
   authSecretName: "llm-d-hf-token"
-  name: "meta-llama/Llama-3.2-3B-Instruct"
+  name: "meta-llama/Llama-3.1-8B-Instruct"
 
 accelerator:
   type: cpu
@@ -29,7 +29,7 @@ decode:
       interval: "30s"
   containers:
   - name: "vllm"
-    image: ghcr.io/llm-d/llm-d-cpu-dev:sha-1b3416d
+    image: vinayk34/llm-d-cpu:nixlv3
     imagePullPolicy: IfNotPresent
     modelCommand: vllmServe
     securityContext: # NUMA cross-node related
@@ -39,24 +39,44 @@ decode:
         add:
         - SYS_NICE
     args:
-      - "--disable-hybrid-kv-cache-manager"
-      - "--max_model_len"
-      - "8192"
+      - "--block-size"
+      - "128"
+      - "--dtype"
+      - "bfloat16"
+      - "--distributed_executor_backend"
+      - "mp"
+      - "--trust-remote-code"
+      - "--max-num-batched-tokens"
+      - "2048"
+      - "--max-num-seqs"
+      - "256"
+      - "--disable-log-requests"
+      - "--disable-uvicorn-access-log"
+      - "--tensor-parallel-size"
+      - "2"
     env:
-      - name: VLLM_CPU_NUM_OF_RESERVED_CPU
-        value: "1"
+      - name: VLLM_SKIP_WARMUP
+        value: "false"
       - name: VLLM_CPU_KVCACHE_SPACE
-        value: "32"
+        value: "40"
+      - name: VLLM_RPC_TIMEOUT
+        value: "100000"
+      - name: VLLM_ALLOW_LONG_MAX_MODEL_LEN
+        value: "1"
+      - name: VLLM_ENGINE_ITERATION_TIMEOUT_S
+        value: "120"
+      - name: VLLM_CPU_SGL_KERNEL
+        value: "1"
     ports:
       - containerPort: 8200
         protocol: TCP
     resources:
       limits:
-        memory: 64Gi
-        cpu: "64"
+        memory: 360Gi
+        cpu: "186"
       requests:
-        cpu: "64"
-        memory: 64Gi
+        cpu: "186"
+        memory: 360Gi
     device: "cpu"
     mountModelVolume: true
     volumeMounts:
@@ -64,6 +84,8 @@ decode:
       mountPath: /.config
     - name: torch-compile-cache
       mountPath: /.cache
+    - name: dshm
+      mountPath: /dev/shm
     startupProbe:
       httpGet:
         path: /v1/models
@@ -91,10 +113,14 @@ decode:
       emptyDir: {}
     - name: torch-compile-cache
       emptyDir: {}
+    - name: dshm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 4Gi
 
 # Disable prefill for simple CPU example
 prefill:
   create: false
 
 # When true, use LeaderWorkerSet for multi-node CPU setups
-multinode: false
+multinode: true

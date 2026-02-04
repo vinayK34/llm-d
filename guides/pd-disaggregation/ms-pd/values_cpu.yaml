@@ -1,0 +1,215 @@
+# Intel XPU configuration for PD Disaggregation
+# This configuration sets up prefill and decode services with Intel XPU optimization
+
+multinode: true
+
+# Configure accelerator type for Intel XPU
+accelerator:
+  type: cpu
+
+modelArtifacts:
+  uri: "hf://meta-llama/Llama-3.1-8B-Instruct"
+  size: 40Gi  # Smaller model size for Intel CPU
+  authSecretName: "llm-d-hf-token"
+  name: "meta-llama/Llama-3.1-8B-Instruct"
+
+routing:
+  servicePort: 8000
+  proxy:
+    image: ghcr.io/llm-d/llm-d-routing-sidecar:v0.4.0-rc.1
+    connector: nixlv2
+    secure: false
+
+decode:
+  create: true
+  replicas: 1
+  extraConfig:
+    nodeSelector:
+      kubernetes.io/hostname: llmd-spr-master
+  monitoring:
+    podmonitor:
+      enabled: true
+      portName: "metrics" # decode vLLM service port (from routing.proxy.targetPort)
+      path: "/metrics"
+      interval: "30s"
+  containers:
+  - name: "vllm"
+    image: vinayk34/llm-d-cpu:nixlv3
+    modelCommand: vllmServe
+    securityContext: # NUMA cross-node related
+      seccompProfile:
+        type: Unconfined
+      privileged: true
+      capabilities:
+        add:
+        - SYS_NICE
+    args:
+      - "--host"
+      - "0.0.0.0"
+      - "--block-size"
+      - "128"
+      - "--dtype"
+      - "bfloat16"
+      - "--distributed_executor_backend"
+      - "mp"
+      - "--trust-remote-code"
+      - "--max-num-batched-tokens"
+      - "2048"
+      - "--max-num-seqs"
+      - "256"
+      - "--disable-log-requests"
+      - "--kv-transfer-config"
+      - '{"kv_connector":"NixlConnector", "kv_role":"kv_both", "kv_buffer_device":"cpu"}'
+      - "--disable-uvicorn-access-log"
+      - "--tensor-parallel-size"
+      - "2"
+    env:
+      - name: VLLM_SKIP_WARMUP
+        value: "false"
+      - name: VLLM_CPU_KVCACHE_SPACE
+        value: "40"
+      - name: VLLM_RPC_TIMEOUT
+        value: "100000"
+      - name: VLLM_ALLOW_LONG_MAX_MODEL_LEN
+        value: "1"
+      - name: VLLM_ENGINE_ITERATION_TIMEOUT_S
+        value: "120"
+      - name: VLLM_CPU_SGL_KERNEL
+        value: "1"
+      - name: VLLM_LOGGING_LEVEL
+        value: "DEBUG"
+      - name: NIXL_TELEMETRY_ENABLE
+        value: "1"
+      - name: UCX_TLS
+        value: "tcp"
+      - name: VLLM_NIXL_SIDE_CHANNEL_HOST
+        valueFrom:
+          fieldRef:
+            fieldPath: status.podIP
+      - name: VLLM_NIXL_SIDE_CHANNEL_PORT
+        value: "5557"
+    ports:
+      - containerPort: 8200
+        name: metrics
+        protocol: TCP
+    resources: {}
+      # limits:
+      #   memory: 450Gi
+      #   cpu: "60"
+      # requests:
+      #   memory: 450Gi
+      #   cpu: "60"
+    mountModelVolume: true
+    volumeMounts:
+      - name: metrics-volume
+        mountPath: /.config
+      - name: torch-compile-cache
+        mountPath: /.cache
+      - name: dshm
+        mountPath: /dev/shm
+  volumes:
+    - name: metrics-volume
+      emptyDir: {}
+    - name: torch-compile-cache
+      emptyDir: {}
+    - name: dshm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 4Gi
+
+prefill:
+  create: true
+  replicas: 1
+  extraConfig:
+    nodeSelector:
+      kubernetes.io/hostname: llmd-gnr-worker
+  monitoring:
+    podmonitor:
+      enabled: true
+      portName: "metrics" # prefill vLLM service port (from routing.servicePort)
+      path: "/metrics"
+      interval: "30s"
+  containers:
+  - name: "vllm"
+    image: vinayk34/llm-d-cpu:nixlv3
+    modelCommand: vllmServe
+    securityContext: # NUMA cross-node related
+      seccompProfile:
+        type: Unconfined
+      privileged: true
+      capabilities:
+        add:
+        - SYS_NICE
+    args:
+      - "--host"
+      - "0.0.0.0"
+      - "--block-size"
+      - "128"
+      - "--dtype"
+      - "bfloat16"
+      - "--distributed_executor_backend"
+      - "mp"
+      - "--trust-remote-code"
+      - "--max-num-batched-tokens"
+      - "2048"
+      - "--max-num-seqs"
+      - "256"
+      - "--disable-log-requests"
+      - "--kv-transfer-config"
+      - '{"kv_connector":"NixlConnector", "kv_role":"kv_both", "kv_buffer_device":"cpu"}'
+      - "--disable-uvicorn-access-log"
+      - "--tensor-parallel-size"
+      - "2"
+    env:
+      - name: VLLM_SKIP_WARMUP
+        value: "false"
+      - name: VLLM_CPU_KVCACHE_SPACE
+        value: "40"
+      - name: VLLM_RPC_TIMEOUT
+        value: "100000"
+      - name: VLLM_ALLOW_LONG_MAX_MODEL_LEN
+        value: "1"
+      - name: VLLM_ENGINE_ITERATION_TIMEOUT_S
+        value: "120"
+      - name: VLLM_CPU_SGL_KERNEL
+        value: "1"
+      - name: VLLM_LOGGING_LEVEL
+        value: "DEBUG"
+      - name: NIXL_TELEMETRY_ENABLE
+        value: "1"
+      - name: UCX_TLS
+        value: "tcp"
+      - name: VLLM_NIXL_SIDE_CHANNEL_HOST
+        valueFrom:
+          fieldRef:
+            fieldPath: status.podIP
+      - name: VLLM_NIXL_SIDE_CHANNEL_PORT
+        value: "5557"
+    ports:
+      - containerPort: 8000
+        name: metrics
+        protocol: TCP
+    resources: {}
+      # limits:
+      #   memory: 360Gi
+      #   cpu: "185"
+      # requests:
+      #   memory: 360Gi
+      #   cpu: "185"
+    mountModelVolume: true
+    volumeMounts:
+      - name: metrics-volume
+        mountPath: /.config
+      - name: torch-compile-cache
+        mountPath: /.cache
+      - name: dshm
+        mountPath: /dev/shm
+  volumes:
+    - name: metrics-volume
+      emptyDir: {}
+    - name: torch-compile-cache
+      emptyDir: {}
+    - name: dshm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 4Gi

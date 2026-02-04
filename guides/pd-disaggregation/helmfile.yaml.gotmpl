@@ -17,6 +17,8 @@ environments:
   xpu: &XPU
     values:
       - ../prereq/gateway-provider/common-configurations/istio.yaml
+  cpu: &CPU
+    <<: *I
   aks: &AKS
     <<: *IB
   default:
@@ -69,7 +71,7 @@ releases:
               enabled: false
     {{- end }}
     # Apply destination rule for anything istio
-    {{- if or (eq .Environment.Name "istio") (eq .Environment.Name "default") (eq .Environment.Name "istioBench") (eq .Environment.Name "aks") (eq .Environment.Name "xpu") }}
+    {{- if or (eq .Environment.Name "istio") (eq .Environment.Name "default") (eq .Environment.Name "istioBench") (eq .Environment.Name "aks") (eq .Environment.Name "xpu") (eq .Environment.Name "cpu")}}
       - provider:
           name: {{ .Environment.Values.provider.name }}
           istio:
@@ -99,6 +101,8 @@ releases:
     values:
     {{- if eq .Environment.Name "xpu" }}
       - ms-pd/values_xpu.yaml
+    {{- else if eq .Environment.Name "cpu" }}
+      - ms-pd/values_cpu.yaml
     {{- else if eq .Environment.Name "gke_tpu" }}
       - ms-pd/values_tpu.yaml
     {{- else }}
